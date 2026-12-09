@@ -1,14 +1,12 @@
 /**
  * Provider miaw.tv pour Nuvio / Stremio JS Addon
- * - Récupère le domaine actif dynamiquement depuis GitHub (avec cache)
+ * - Lit la clé "miaw" depuis domains.json sur GitHub
  * - Résout directement les endpoints /api/watch/ et la chaîne de redirection blink/falzey
  */
 
-// URL raw de ton fichier de configuration sur GitHub
-const GITHUB_DOMAIN_URL = "https://raw.githubusercontent.com/TON_PSEUDO/TON_REPO/main/domains.json";
+const GITHUB_DOMAIN_URL = "https://raw.githubusercontent.com/iokza/NoAds4Website/refs/heads/main/domains.json";
 const FALLBACK_BASE_URL = "https://miaw.tv";
 
-// Cache en mémoire pour éviter de requêter GitHub à chaque recherche
 let cachedBaseUrl = null;
 let lastFetchTime = 0;
 const CACHE_TTL = 1000 * 60 * 30; // 30 minutes
@@ -20,7 +18,23 @@ const BASE_HEADERS = {
 };
 
 /**
- * Récupère l'URL de base à jour depuis GitHub (supporte un JSON ou du texte brut)
+ * Normalise la valeur récupérée depuis domains.json ("https://miaw.tv", "miaw.tv", ou "tv")
+ */
+function normalizeMiawUrl(rawValue) {
+  if (!rawValue || typeof rawValue !== "string") return "";
+  const val = rawValue.trim().replace(/\/+$/, "");
+
+  if (val.startsWith("http://") || val.startsWith("https://")) {
+    return val;
+  }
+  if (val.includes(".")) {
+    return `https://${val}`;
+  }
+  return `https://miaw.${val}`;
+}
+
+/**
+ * Récupère l'URL de base à jour depuis domains.json sur GitHub
  */
 async function getBaseUrl() {
   const now = Date.now();
@@ -35,27 +49,17 @@ async function getBaseUrl() {
     });
 
     if (res.ok) {
-      const text = (await res.text()).trim();
-      let resolvedDomain = "";
+      const json = await res.json();
+      const normalized = normalizeMiawUrl(json.miaw);
 
-      // Si le fichier GitHub est un JSON (ex: { "miaw": "https://miaw.tv" })
-      if (text.startsWith("{")) {
-        const json = JSON.parse(text);
-        resolvedDomain = json.miaw || json.url || json.domain || "";
-      } else {
-        // Si c'est un simple fichier .txt contenant juste l'URL
-        resolvedDomain = text.split("\n")[0].trim();
-      }
-
-      if (resolvedDomain.startsWith("http")) {
-        // Nettoyage du slash final éventuel
-        cachedBaseUrl = resolvedDomain.replace(/\/+$/, "");
+      if (normalized) {
+        cachedBaseUrl = normalized;
         lastFetchTime = now;
         return cachedBaseUrl;
       }
     }
   } catch (err) {
-    console.warn("[Miaw] Impossible de récupérer le domaine sur GitHub, utilisation du fallback:", err.message);
+    console.warn("[Miaw] Erreur lecture domains.json, utilisation du fallback:", err.message);
   }
 
   return cachedBaseUrl || FALLBACK_BASE_URL;
